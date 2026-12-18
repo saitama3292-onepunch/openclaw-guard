@@ -1,5 +1,7 @@
 # openclaw-guard
 
+[![tests](https://github.com/saitama3292-onepunch/openclaw-guard/actions/workflows/tests.yml/badge.svg)](https://github.com/saitama3292-onepunch/openclaw-guard/actions/workflows/tests.yml)
+
 A lightweight RBAC proxy for [OpenClaw](https://github.com/openclaw/openclaw) that adds multi-user permission management with role-based access control.
 
 Based on [openclaw/openclaw#8081](https://github.com/openclaw/openclaw/issues/8081).
