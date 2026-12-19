@@ -9,7 +9,7 @@ Based on [openclaw/openclaw#8081](https://github.com/openclaw/openclaw/issues/80
 ## Features
 
 - 🔐 Role-based access control (admin / user / guest)
-- 🌐 Full WebSocket proxy — agent sessions work through the proxy
+- 🌐 WebSocket proxy for roles granted `websocket` (frames are not inspected; see Security model)
 - 🙈 Automatic credential masking in JSON responses for non-admin users
 - 📝 Audit logging (append-only JSONL)
 - 🔑 Token hashing — tokens stored as SHA-256 hashes, never plaintext
@@ -50,7 +50,7 @@ Users ──→ openclaw-guard (:8800) ──→ OpenClaw Gateway (:18789)
 ```yaml
 gateway:
   upstream: "http://localhost:18789"
-  listen: "0.0.0.0"
+  listen: "127.0.0.1"   # put TLS in front (Caddy, nginx, Cloudflare Tunnel) before exposing it
   port: 8800
 
 roles:
@@ -93,9 +93,26 @@ curl -H "X-Guard-Token: <your-token>" http://localhost:8800/api/...
 # Check identity
 curl -H "X-Guard-Token: <your-token>" http://localhost:8800/whoami
 
-# WebSocket — works transparently
+# WebSocket — only for roles with "websocket" (or "*") in permissions
 # Connect to ws://localhost:8800/... with X-Guard-Token header
 ```
+
+## Security model and limits
+
+What the proxy enforces on every request:
+
+- The path is decoded and normalized before the role check. Paths containing `..`, `.`, backslashes, control characters, double encoding or a leading `//` are refused, so `/chat/../config` cannot pass as `chat`.
+- One request per connection. `Transfer-Encoding` is refused (send `Content-Length`), duplicate `Content-Length` is refused, and any bytes after the declared body are refused. This closes request smuggling, where a second request rides behind an allowed one.
+- Request head is capped at 16 KB and must arrive within 10 seconds; bodies are capped at 1 MB. The upstream is always sent `Connection: close`.
+- Failed logins are written to the audit log with the client address.
+- If a masked role gets a compressed or chunked response, the proxy refuses it instead of passing unmasked data through.
+
+What it does **not** do:
+
+- **WebSocket frames are not inspected.** Once a WebSocket is open, every gateway method is reachable over it. That is why opening one needs the `websocket` permission (or `*`); grant it only to roles you would trust with full gateway access.
+- No TLS. Tokens travel in a header, so run it on localhost behind a TLS terminator.
+- No rate limiting. Put it behind something that has rate limiting if it faces the internet.
+- Path-prefix RBAC is only as good as the mapping from paths to gateway features. Check `PATH_MAP` against your OpenClaw version.
 
 ## What Gets Masked
 

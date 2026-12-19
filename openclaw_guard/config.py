@@ -4,7 +4,7 @@ import yaml, os, hashlib, secrets
 DEFAULT_CONFIG = """\
 gateway:
   upstream: "http://localhost:18789"
-  listen: "0.0.0.0"
+  listen: "127.0.0.1"
   port: 8800
 
 roles:
@@ -38,7 +38,7 @@ def load_config(path):
         cfg = yaml.safe_load(f)
     cfg.setdefault("gateway", {})
     cfg["gateway"].setdefault("upstream", "http://localhost:18789")
-    cfg["gateway"].setdefault("listen", "0.0.0.0")
+    cfg["gateway"].setdefault("listen", "127.0.0.1")
     cfg["gateway"].setdefault("port", 8800)
     cfg.setdefault("roles", {})
     cfg.setdefault("users", [])

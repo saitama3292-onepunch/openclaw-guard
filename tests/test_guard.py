@@ -74,3 +74,63 @@ class TestTokenHash(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPathSafety(unittest.TestCase):
+    """Regression tests for RBAC bypass via path tricks (found in a 2026-12 review)."""
+
+    def test_dotdot_rejected(self):
+        self.assertFalse(check_permission(ROLES, "guest", "/chat/../config"))
+        self.assertFalse(check_permission(ROLES, "admin", "/chat/../config"))
+
+    def test_encoded_dotdot_rejected(self):
+        self.assertFalse(check_permission(ROLES, "guest", "/chat/%2e%2e/config"))
+        self.assertFalse(check_permission(ROLES, "guest", "/chat/%252e%252e/config"))
+
+    def test_backslash_and_absolute_form_rejected(self):
+        self.assertFalse(check_permission(ROLES, "guest", "/chat\\..\\config"))
+        self.assertFalse(check_permission(ROLES, "guest", "http://evil/config"))
+
+    def test_leading_double_slash_rejected(self):
+        self.assertFalse(check_permission(ROLES, "guest", "//config"))
+        self.assertFalse(check_permission(ROLES, "admin", "//chat/send"))
+
+    def test_query_ignored_for_category(self):
+        self.assertTrue(check_permission(ROLES, "guest", "/chat/send?x=/config"))
+
+    def test_root_denied_for_non_admin(self):
+        self.assertFalse(check_permission(ROLES, "guest", "/"))
+
+
+class TestWebSocketGrant(unittest.TestCase):
+    def test_only_wildcard_or_explicit(self):
+        from openclaw_guard.permissions import can_websocket
+        roles = dict(ROLES, ops={"permissions": ["chat", "websocket"]})
+        self.assertTrue(can_websocket(roles, "admin"))
+        self.assertTrue(can_websocket(roles, "ops"))
+        self.assertFalse(can_websocket(roles, "user"))
+        self.assertFalse(can_websocket(roles, "guest"))
+
+
+class TestRequestParsing(unittest.TestCase):
+    def test_duplicate_content_length_rejected(self):
+        from openclaw_guard.proxy import _parse_headers, BadRequest
+        with self.assertRaises(BadRequest):
+            _parse_headers(b"POST /chat HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 5")
+
+    def test_obs_fold_rejected(self):
+        from openclaw_guard.proxy import _parse_headers, BadRequest
+        with self.assertRaises(BadRequest):
+            _parse_headers(b"GET /chat HTTP/1.1\r\nX-A: 1\r\n continued")
+
+    def test_extra_bytes_after_body_rejected(self):
+        import asyncio
+        from openclaw_guard.proxy import _read_body, BadRequest
+        with self.assertRaises(BadRequest):
+            asyncio.run(_read_body(None, {"content-length": "0"}, b"GET /config HTTP/1.1\r\n\r\n"))
+
+    def test_chunked_rejected(self):
+        import asyncio
+        from openclaw_guard.proxy import _read_body, BadRequest
+        with self.assertRaises(BadRequest):
+            asyncio.run(_read_body(None, {"transfer-encoding": "chunked"}, b""))
